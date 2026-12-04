@@ -31,7 +31,39 @@ RADIO_SPECTRAL_OPTIONS = (
     "ff_time_index",
     "ff_nu_ref_ghz",
     "ff_t_ref_days",
+    "ffa", "ffa_temperature", "ffa_mu_e", "ffa_mu_i",
+    "ffa_ionisation_fraction", "ffa_gaunt_factor", "ffa_charge_squared",
+    "ffa_clumping", "ffa_covering_fraction",
 )
+
+
+def csm_free_free_optical_depth(density_squared_column, frequency_src,
+                                temperature=1e4, mu_e=1.18, mu_i=1.30,
+                                ionisation_fraction=1.0, gaunt_factor=10.0,
+                                charge_squared=1.0, clumping=1.0):
+    """Thermal free-free depth (Rybicki & Lightman, eq. 5.18b).
+
+    ``density_squared_column`` is integral rho**2 dr in g**2 cm**-5;
+    frequency is rest-frame Hz. The supplied thermally averaged Gaunt factor
+    is constant by default, not an exact quantum calculation. mu_e and mu_i
+    refer to the fully ionised composition; the common ionisation fraction
+    multiplies both number densities. charge_squared weights the ions.
+    """
+    values = (temperature, mu_e, mu_i, gaunt_factor, charge_squared, clumping)
+    if not all(_np.isfinite(v) and v > 0 for v in values):
+        raise ValueError("FFA temperature, molecular weights, Gaunt factor, charge and clumping must be positive")
+    if clumping < 1:
+        raise ValueError("FFA microclumping <rho**2>/<rho>**2 must be at least one; use covering_fraction for partial covering")
+    if not _np.isfinite(ionisation_fraction) or not 0 <= ionisation_fraction <= 1:
+        raise ValueError("FFA ionisation_fraction must lie in [0, 1]")
+    nu = _np.asarray(frequency_src, dtype=float)
+    column = _np.asarray(density_squared_column, dtype=float)
+    if _np.any(~_np.isfinite(nu) | (nu <= 0)) or _np.any(~_np.isfinite(column) | (column < 0)):
+        raise ValueError("FFA requires positive finite frequencies and nonnegative finite columns")
+    stimulated = -_np.expm1(-6.62607015e-27 * nu / (1.380649e-16 * temperature))
+    return (3.692e8 * temperature**-0.5 * nu**-3 * stimulated * gaunt_factor
+            * charge_squared * clumping * ionisation_fraction**2
+            * column / (mu_e * mu_i * _MP**2))
 
 
 def synchrotron_flux_density(
@@ -53,6 +85,8 @@ def synchrotron_flux_density(
     ff_time_index=3.0,
     ff_nu_ref_ghz=1.0,
     ff_t_ref_days=100.0,
+    tau_ff_csm=None,
+    ffa_covering_fraction=1.0,
 ):
     """
     Compute synchrotron radio flux density from a CSM-interaction shock.
@@ -233,6 +267,15 @@ def synchrotron_flux_density(
                   * (freq_src / (ff_nu_ref_ghz * 1.0e9)) ** -2.1
                   * (t_src / ff_t_ref_days) ** -ff_time_index)
         flux_mJy = flux_mJy * _np.exp(-_np.minimum(tau_ff, 700.0))
+
+    if tau_ff_csm is not None:
+        if not _np.isfinite(ffa_covering_fraction) or not 0 <= ffa_covering_fraction <= 1:
+            raise ValueError("ffa_covering_fraction must lie in [0, 1]")
+        tau = _np.asarray(tau_ff_csm, dtype=float)
+        if _np.any(~_np.isfinite(tau) | (tau < 0)):
+            raise ValueError("tau_ff_csm must be finite and nonnegative")
+        flux_mJy *= (1.0 - ffa_covering_fraction
+                     + ffa_covering_fraction * _np.exp(-_np.minimum(tau, 700.0)))
 
     # Guard against non-physical negative values (can occur at very early times when
     # r_s ~ 0 and numerical noise dominates)

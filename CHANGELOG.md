@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+- Evaluate exponential and broken-power-law exterior columns analytically,
+  resolving thin layers near the outer cutoff and avoiding per-epoch quadrature
+  in the default X-ray warning. Intrinsic spectra and the existing X-ray
+  attenuation prescription are unchanged.
+- Normalize transport-mode capitalization consistently in hydro-matched
+  radio/X-ray density, velocity, and absorption calculations.
+
+- Added a compiled-interface ABI check on first extension load, with active-
+  environment rebuild instructions instead of a late missing-setter error.
+  Extension discovery now ignores binaries for other Python ABIs. Rebuild
+  the Fortran extension and restart Python after updating to this version.
+
+- Added standalone-source versus compiled-extension row regression tests, with
+  and without opacity and in transport mode. Simple mode has no row thinning
+  or initial ten-row removal; transport's existing ten-step startup omission
+  is documented and unchanged.
+
+- X-ray models now warn when absorption is disabled despite an integrated
+  exterior CSM column above 1e23 cm^-2. The default remains `absorb_csm=False`;
+  neither intrinsic fluxes nor the existing local-column attenuation change.
+
+- Added opt-in radio `ffa="csm"`: integrate free-free opacity through the
+  unshocked CSM, including homologous dilution, configurable ionisation,
+  temperature, composition, clumping and covering. The existing external screen
+  can also be used. Default spectra are unchanged.
+- Added `radio_density_mode="hydro"` for radio/X-ray density consistency with
+  the dynamics' spline and finite power-law grids, finite support, and static
+  transport wind conversion. The default `"legacy"` preserves old outputs;
+  opt in explicitly to the corrected density lookup. CSM absorption of
+  transport-converted winds requires this flag.
+
 - JAX `mode="simple"` (static power-law CSM + BPL ejecta) now uses a new
   solver, `jax_csm.simple_shock.solve_simple_static_bpl`, that follows the
   Fortran simple mode. The previous path is kept as `mode="simple_legacy"`;

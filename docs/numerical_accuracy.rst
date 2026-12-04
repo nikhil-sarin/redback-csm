@@ -19,7 +19,7 @@ convention. Exponential ejecta use the existing effective maximum velocity
 of twenty exponential scale velocities.
 
 Finite escape time: a model change
----------------------------------
+-----------------------------------
 
 The simple-mode diffusion kernel assigns each injection epoch an escape time.
 The old ``tau R / c`` prescription goes to zero at a sharp CSM edge. With
@@ -108,3 +108,15 @@ Build the Fortran extension, then run::
 The audit reports perturbation ranges and local timings, without asserting a
 portable runtime target. The radiation eigenmode test needs ``gfortran``;
 JAX tests require the optional JAX dependencies.
+
+Source and extension output rows
+--------------------------------
+
+``tests/test_extension_source_rows.py`` compiles a standalone Fortran executable
+from the current source and compares every output row with the loaded extension,
+both with and without opacity, and in transport mode. Simple mode stores all
+accepted integrator steps and the contact/event rows; it does not discard ten
+initial rows or apply logarithmic output thinning. Diffusion uses this history.
+
+Transport omits its first ten stored startup steps. This output convention
+applies to both the standalone Fortran code and the Python extension.

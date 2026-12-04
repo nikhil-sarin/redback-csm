@@ -21,4 +21,9 @@ examples/photometry_phase_extinction_demo/
 examples/multifrequency_radio_fit/
 .idea/
 *.tmp_runtime
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+test-results/
 *.tex

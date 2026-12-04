@@ -22,7 +22,7 @@ setup(
     ],
     extras_require={
         'jax': ['jax'],
-        'dev': ['pytest', 'matplotlib'],
+        'dev': ['pytest', 'pytest-cov>=6', 'matplotlib'],
         'docs': ['sphinx>=7', 'sphinx-rtd-theme>=2'],
     },
     entry_points={

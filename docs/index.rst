@@ -8,6 +8,7 @@ redback-csm documentation
    installation
    models
    api
+   absorption
 
 Overview
 --------

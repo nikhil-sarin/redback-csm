@@ -1,5 +1,7 @@
 [![arXiv](https://img.shields.io/badge/arXiv-2605.19571-00ff00.svg)](https://arxiv.org/abs/2605.19571)
 [![Documentation Status](https://readthedocs.org/projects/redback-csm/badge/?version=latest)](https://redback-csm.readthedocs.io/en/latest/?badge=latest)
+[![Tests](https://github.com/nikhil-sarin/redback-csm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nikhil-sarin/redback-csm/actions/workflows/ci.yml)
+[![Python coverage](https://img.shields.io/codecov/c/github/nikhil-sarin/redback-csm/main?label=Python%20coverage)](https://app.codecov.io/gh/nikhil-sarin/redback-csm)
 # redback-csm
 
 Fortran-based circumstellar matter (CSM) interaction models for the
@@ -234,7 +236,17 @@ The shock velocity used is relative to the upstream CSM, and for homologously
 expanding CSM (`generic_*`, `homologous_powerlaw_*`) the upstream density
 follows the same expansion as the hydro.
 
-Optional spectral-shape keywords (all off by default):
+CSM-density-linked free-free absorption is available with `ffa="csm"`, in
+addition to the parametric `log_tau_ff` screen. Temperature, ionisation,
+composition, Gaunt factor, microclumping and covering fraction are configurable.
+See [CSM absorption](docs/absorption.rst) for defaults, assumptions and examples.
+The default remains unabsorbed by external free-free screens.
+Use `radio_density_mode="hydro"` to match the dynamics' finite density grid
+exactly (also accepted by X-ray wrappers). The compatibility default `"legacy"`
+preserves existing spectra. Transport-converted wind absorption requires
+`radio_density_mode="hydro"`.
+
+Other optional spectral-shape keywords (all off by default):
 
 | Parameter | Description |
 |---|---|
@@ -496,6 +508,22 @@ pip install -e ".[jax]"   # optional static-CSM JAX backend
 ```
 
 ## Validation and smoke tests
+
+GitHub Actions builds the Fortran extension and runs the test suite on Linux
+(Python 3.10 and 3.12) and macOS (Python 3.12), including the optional JAX backend.
+Each run provides downloadable test results and HTML/XML coverage reports.
+
+To run the full suite with coverage locally, after building the extension:
+
+```bash
+python -m pip install -e ".[dev,jax]"
+python -m pytest tests --cov --cov-report=term-missing --cov-report=html
+```
+
+The coverage badge measures Python lines and branches in `redback_csm` and
+`jax_csm`, not compiled Fortran or numerical accuracy. Fortran correctness is
+checked separately through reference-solution, conservation and convergence
+tests. The local HTML report is written to `htmlcov/index.html`.
 
 Run the fast smoke tests with:
 

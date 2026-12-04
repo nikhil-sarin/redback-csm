@@ -4,6 +4,9 @@
 python module csm ! in
     interface  ! in :csm
         module lc_mod ! in :csm:csm.f90
+            function get_build_abi_version() result(version)
+                integer :: version
+            end function get_build_abi_version
             use constants, only: pi,year,clight
             real(kind=8), public,allocatable,dimension(:) :: tarray
             real(kind=8), public,allocatable,dimension(:) :: larray
