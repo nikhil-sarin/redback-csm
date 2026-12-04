@@ -13,7 +13,7 @@ import pytest
 def test_package_imports():
     import redback_csm
 
-    assert redback_csm.__version__ == "0.1.0"
+    assert redback_csm.__version__ == "0.3.0"
 
 
 def test_prior_provider_known_model():
