@@ -9,6 +9,8 @@ import matplotlib
 matplotlib.use("Agg")
 
 import numpy as np
+import pytest
+import matplotlib.pyplot as plt
 
 from redback_csm.core import YEAR, solar_mass_per_yr_to_gram_per_sec
 from redback_csm.explore import (
@@ -16,6 +18,7 @@ from redback_csm.explore import (
     mass_loss_history,
     plot_csm_density_profile,
     plot_mass_loss_history,
+    csm_lightcurve_from_density,
 )
 
 
@@ -77,3 +80,30 @@ def test_plot_csm_density_profile_matches_data_function():
 
     assert np.allclose(rho, expected)
     assert len(fig.axes[0].lines) == 1
+
+
+@pytest.mark.parametrize("profile", ["bpl", "exponential"])
+@pytest.mark.parametrize("kappa", [None, 0.1])
+def test_arbitrary_density_plot_uses_backend_lightcurve(profile, kappa):
+    radius = np.geomspace(1e14, 1e16, 256)
+    density = 1e-14 * (radius/1e14)**-2
+    fig, lc = csm_lightcurve_from_density(
+        radius, density, t_ref=300., mexp=5., eexp=1., eff=0.5,
+        sn_profile=profile, kappa=kappa, show_shock=True)
+    try:
+        assert np.all(np.isfinite(lc.lbol))
+        assert np.max(lc.lbol) > 0
+        np.testing.assert_allclose(fig.axes[0].lines[0].get_ydata(), lc.lbol[lc.lbol > 0])
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("model", ["wind_bpl_radio", "gausswind_bpl", "triple_powerlaw_wind_bpl",
+    pytest.param("smooth_triple_powerlaw_wind_exponential", marks=pytest.mark.xfail(
+        strict=True, reason="Overlapping smooth-wind transition weights do not sum to one"))])
+def test_constant_mass_loss_limits(model):
+    time = np.geomspace(0.1, 10., 40)
+    mdot = mass_loss_history(model, time, mdot=1e-3, mdot_0=1e-3,
+                            mdot_baseline=1e-3, mdot_peak=1e-3, t_peak=2., t_width=0.2,
+                            t_break1=1., t_break2=3., alpha1=0., alpha2=0., alpha3=0.)
+    np.testing.assert_allclose(mdot, 1e-3, rtol=1e-14)
