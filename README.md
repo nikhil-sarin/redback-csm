@@ -234,13 +234,17 @@ The shock velocity used is relative to the upstream CSM, and for homologously
 expanding CSM (`generic_*`, `homologous_powerlaw_*`) the upstream density
 follows the same expansion as the hydro.
 
-Optional spectral-shape keywords (all off by default):
-
 CSM-density-linked free-free absorption is available with `ffa="csm"`, in
 addition to the parametric `log_tau_ff` screen. Temperature, ionisation,
 composition, Gaunt factor, microclumping and covering fraction are configurable.
 See [CSM absorption](docs/absorption.rst) for defaults, assumptions and examples.
 The default remains unabsorbed by external free-free screens.
+Use `radio_density_mode="hydro"` to match the dynamics' finite density grid
+exactly (also accepted by X-ray wrappers). The compatibility default `"legacy"`
+preserves existing spectra. Transport-converted wind absorption requires
+`radio_density_mode="hydro"`.
+
+Other optional spectral-shape keywords (all off by default):
 
 | Parameter | Description |
 |---|---|

@@ -6418,7 +6418,21 @@ def _rho_variable_wind_at_r(model_name, r_array, lc, **kwargs):
     evaluate it at t_wind for each shock radius.
     """
     vwind_cgs = kwargs['vwind'] * 1e5    # cm/s
-    n_points  = kwargs.get('n_points', 50)
+    tgrid_s, mdot_cgs = _radio_wind_history(model_name, **kwargs)
+    from scipy.interpolate import interp1d as _interp1d_loc
+    mdot_interp = _interp1d_loc(
+        tgrid_s, mdot_cgs, bounds_error=False,
+        fill_value=(mdot_cgs[0], mdot_cgs[-1]),
+    )
+    t_wind = np.abs(r_array / vwind_cgs - lc.time)
+    return mdot_interp(t_wind) / (4.0 * np.pi * r_array ** 2 * vwind_cgs)
+
+
+def _radio_wind_history(model_name, **kwargs):
+    """The same sampled wind history supplied to the dynamics, in cgs units."""
+    if model_name in ("wind_bpl", "wind_exponential"):
+        return np.array([0.0]), np.array([kwargs["mdot"] * _MSUN_PER_YR_CGS])
+    n_points = kwargs.get('n_points', 50)
 
     if model_name in ('gausswind_exponential', 'gausswind_bpl'):
         t_peak        = kwargs['t_peak']
@@ -6476,20 +6490,7 @@ def _rho_variable_wind_at_r(model_name, r_array, lc, **kwargs):
     tgrid_s  = tgrid_yr * 365.25 * 24 * 3600   # yr → s
     mdot_cgs = mdot_yr * _MSUN_PER_YR_CGS      # Msun/yr → g/s
 
-    # Build an interpolator: mdot as a function of time (seconds)
-    from scipy.interpolate import interp1d as _interp1d_loc
-    mdot_interp = _interp1d_loc(
-        tgrid_s, mdot_cgs,
-        bounds_error=False,
-        fill_value=(mdot_cgs[0], mdot_cgs[-1]),
-    )
-
-    # Wind emission time (before explosion) of the parcel at radius r at time
-    # t since explosion: t_wind = |r / vwind - t|, as in get_vals.f90:rho_wind.
-    t_wind = np.abs(r_array / vwind_cgs - lc.time)   # seconds
-    mdot_at_r = mdot_interp(t_wind)
-    rho = mdot_at_r / (4.0 * np.pi * r_array ** 2 * vwind_cgs)
-    return rho
+    return tgrid_s, mdot_cgs
 
 
 def _rho_generic_at_r(r_array, **kwargs):
@@ -6730,6 +6731,10 @@ def _get_csm_velocity_at_shock(csm_model, lc, **kwargs):
     r_sh = np.asarray(getattr(lc, "rshock", lc.rph), dtype=float)
     t = np.asarray(lc.time, dtype=float)
 
+    if (_use_hydro_density(kwargs) and kwargs.get("mode") == "transport"
+            and _CSM_DENSITY_TYPE[csm_model] in ("wind", "variable_wind")):
+        return np.zeros_like(r_sh)
+
     interval_s = _homologous_csm_interval_sec(csm_model, kwargs)
     if interval_s is not None:
         return r_sh / (t + interval_s)
@@ -6773,6 +6778,13 @@ def _get_rho_csm_at_shock(csm_model, lc, **kwargs):
 
     interval_s = _homologous_csm_interval_sec(csm_model, kwargs)
     if interval_s is not None:
+        if _use_hydro_density(kwargs):
+            profile = _sampled_csm_profile(csm_model, **kwargs)
+            if profile is not None:
+                grid, density = profile
+                age = np.asarray(lc.time, dtype=float) + interval_s
+                return (_fortran_profile_density(np.asarray(r_sh)/age, grid/interval_s, density)
+                        * (interval_s/age)**3)
         scale = 1.0 + np.asarray(lc.time, dtype=float) / interval_s
         rho0 = _rho_csm_snapshot_at_r(csm_model, np.asarray(r_sh) / scale, lc, **kwargs)
         return rho0 / scale**3
@@ -6802,6 +6814,48 @@ def _homologous_swept_csm_mass(csm_model, lc, interval_s, **kwargs):
     return mass
 
 
+def _use_hydro_density(kwargs):
+    mode = kwargs.get("radio_density_mode", "legacy")
+    if mode not in ("legacy", "hydro"):
+        raise ValueError("radio_density_mode must be 'legacy' or 'hydro'")
+    return mode == "hydro"
+
+
+def _sampled_csm_profile(csm_model, **kwargs):
+    """Reconstruct a finite profile, matching hydro grid sizes when opted in."""
+    kind = _CSM_DENSITY_TYPE[csm_model]
+    hydro = _use_hydro_density(kwargs)
+    if kwargs.get("mode") == "transport" and kind in ("wind", "variable_wind"):
+        if not hydro:
+            return None
+        t, mdot = _radio_wind_history(csm_model, **kwargs)
+        return _wind_history_to_static_grid(t, mdot, kwargs["vwind"]*1e5, "transport", kwargs)
+    if kind == "generic":
+        return _generic_density_grid(**kwargs)
+    if "spline" in kind:
+        nodes = (_pspline_nodes_from_kwargs(kwargs) if "pspline" in kind else
+                 np.array([kwargs[k] for k in sorted(
+                     (k for k in kwargs if k.startswith("log_rho_") and k[8:].isdigit()),
+                     key=lambda k: int(k[8:]))]))
+        return create_static_spline_csm_density(
+            kwargs["log_r_inner"], kwargs["log_r_outer"], nodes,
+            n_points=kwargs.get("n_points", 256 if hydro else GENERIC_CSM_DEFAULT_N_POINTS))
+    if kind == "static_powerlaw" and hydro:
+        default = 200 if csm_model == "static_powerlaw_csm_exponential" else 256
+        return create_static_powerlaw_csm_density(
+            kwargs["eta"], kwargs["r_inner"], kwargs["r_outer"], kwargs["m_csm"],
+            n_points=kwargs.get("n_points", default))
+    return None
+
+
+def _fortran_profile_density(r, grid, density):
+    """Match get_vals.f90's intpol and finite support, including operation order."""
+    r = np.asarray(r)
+    i = np.clip(np.searchsorted(grid, r, side="right")-1, 0, len(grid)-2)
+    rho = (density[i]*(grid[i+1]-r) + density[i+1]*(r-grid[i])) / (grid[i+1]-grid[i])
+    return np.where((r >= grid[0]) & (r <= grid[-1]), rho, 0.0)
+
+
 def _rho_csm_snapshot_at_r(csm_model, r_sh, lc, **kwargs):
     """Dispatch to the density profile for csm_model (explosion-time snapshot
     for homologous models)."""
@@ -6811,6 +6865,11 @@ def _rho_csm_snapshot_at_r(csm_model, r_sh, lc, **kwargs):
             f"_get_rho_csm_at_shock: unknown model '{csm_model}'. "
             f"Expected one of: {sorted(_CSM_DENSITY_TYPE.keys())}"
         )
+
+    if _use_hydro_density(kwargs):
+        profile = _sampled_csm_profile(csm_model, **kwargs)
+        if profile is not None:
+            return _fortran_profile_density(r_sh, *profile)
 
     if density_type == 'wind':
         return _rho_wind_at_r(r_sh, **kwargs)
@@ -6854,29 +6913,21 @@ def _csm_density_column(csm_model, radius, time_seconds, power=1, **kwargs):
     """
     from types import SimpleNamespace
     from scipy.integrate import quad
-    from redback_csm.absorption import linear_profile_column
+    from redback_csm.absorption import linear_profile_column, wind_profile_column
 
     if power not in (1, 2):
         raise ValueError("column power must be 1 or 2")
     kind = _CSM_DENSITY_TYPE[csm_model]
-    if str(kwargs.get("mode", "simple")).lower() == "transport" and kind in ("wind", "variable_wind"):
-        raise ValueError("CSM absorption for finite transport-converted winds is not yet supported; use a static CSM model")
+    if (str(kwargs.get("mode", "simple")).lower() == "transport" and kind in ("wind", "variable_wind")
+            and not _use_hydro_density(kwargs)):
+        raise ValueError("CSM absorption for transport-converted winds requires radio_density_mode='hydro'")
     radius, time_seconds = np.broadcast_arrays(np.asarray(radius, float), np.asarray(time_seconds, float))
     interval = _homologous_csm_interval_sec(csm_model, kwargs)
     scale = 1.0 if interval is None else 1.0 + time_seconds / interval
     r0 = radius / scale
-    grid = density = None
-    if kind == "generic":
-        grid, density = _generic_density_grid(**kwargs)
-    elif "spline" in kind:
-        nodes = (_pspline_nodes_from_kwargs(kwargs) if "pspline" in kind else
-                 np.array([kwargs[k] for k in sorted(
-                     (k for k in kwargs if k.startswith("log_rho_") and k[8:].isdigit()),
-                     key=lambda k: int(k[8:]))]))
-        grid, density = create_static_spline_csm_density(
-            kwargs["log_r_inner"], kwargs["log_r_outer"], nodes,
-            n_points=kwargs.get("n_points", GENERIC_CSM_DEFAULT_N_POINTS))
-    if grid is not None:
+    profile = _sampled_csm_profile(csm_model, **kwargs)
+    if profile is not None:
+        grid, density = profile
         return linear_profile_column(r0, grid, density, power) / scale**(3*power-1)
     if kind == "static_powerlaw":
         lo, hi, eta = kwargs["r_inner"], kwargs["r_outer"], kwargs["eta"]
@@ -6890,6 +6941,10 @@ def _csm_density_column(csm_model, radius, time_seconds, power=1, **kwargs):
     if kind == "wind":
         a = kwargs["mdot"] * _MSUN_PER_YR_CGS / (4*np.pi*kwargs["vwind"]*1e5)
         return np.where(radius > 0, a**power / np.maximum(radius, 1.0)**(2*power-1) / (2*power-1), 0.0)
+    if kind == "variable_wind":
+        history_time, mdot = _radio_wind_history(csm_model, **kwargs)
+        return wind_profile_column(radius, time_seconds, kwargs["vwind"]*1e5,
+                                   history_time, mdot, power)
 
     result = np.zeros(radius.shape)
     for index in np.ndindex(radius.shape):
@@ -6942,10 +6997,11 @@ def _call_csm_radio(csm_model, redshift, logepsb, logepse, p, frequency,
     flux_mJy : ndarray
         Radio flux density in mJy.
     """
-    from redback_csm.radio import synchrotron_flux_density, csm_free_free_optical_depth
+    from redback_csm.radio import synchrotron_flux_density, csm_free_free_optical_depth, RADIO_SPECTRAL_OPTIONS
 
-    options = dict(radio_options or {})
-    ffa = options.pop("ffa", kwargs.pop("ffa", None))
+    options = {key: kwargs.pop(key) for key in RADIO_SPECTRAL_OPTIONS if key in kwargs}
+    options.update(radio_options or {})
+    ffa = options.pop("ffa", None)
     if ffa not in (None, "none", "csm"):
         raise ValueError("ffa must be None, 'none', or 'csm'")
     ffa_options = {key[4:]: options.pop(key) for key in list(options) if key.startswith("ffa_")}
@@ -6974,6 +7030,17 @@ def _call_csm_radio(csm_model, redshift, logepsb, logepse, p, frequency,
         rho_eval = np.interp(t_eval_src, t_model_src, rho, left=0.0, right=0.0)
         radius_model = getattr(lc, "rshock", lc.rph)
         radius = np.interp(t_eval_src, t_model_src, radius_model, left=0.0, right=0.0)
+        if _use_hydro_density(kwargs_density):
+            from types import SimpleNamespace
+            active = (t_eval_src >= t_model_src[0]) & (t_eval_src <= t_model_src[-1]) & (radius > 0)
+            state = SimpleNamespace(time=t_eval_src[active]*DAY,
+                                    rshock=radius[active], rph=radius[active])
+            rho_eval = np.zeros_like(radius)
+            vshell = np.zeros_like(radius)
+            rho_eval[active] = _get_rho_csm_at_shock(csm_model, state, **kwargs_density)
+            vshell[active] = np.maximum(
+                np.interp(t_eval_src[active], t_model_src, lc.vshell)
+                - _get_csm_velocity_at_shock(csm_model, state, **kwargs_density), 0.0)
 
     if ffa == "csm":
         column = _csm_density_column(csm_model, radius, t_eval_obs / (1+redshift) * DAY,

@@ -36,6 +36,33 @@ def test_linear_column_and_homologous_dilution():
     assert core._csm_density_column("generic_spline_csm_bpl", 3e16, 0., 2, **kw) == 0
 
 
+@pytest.mark.parametrize("power", [1, 2])
+def test_narrow_box_wind_column_resolves_edges(power):
+    # A very narrow enhancement far outside the shock must not be missed by
+    # a global adaptive quadrature of an otherwise dilute wind.
+    kw = dict(vwind=100., t1=5., t2=5.0001, mdot_0=1e-8, mdot_1=.1, mdot_2=1e-8)
+    t, r = 10*86400., 1e14
+    column = core._csm_density_column("boxwind_bpl", r, t, power, **kw)
+    edges = [r, 1e7*(t+kw["t1"]*core.YEAR), 1e7*(t+kw["t2"]*core.YEAR), np.inf]
+    expected = 0.
+    for lo, hi, mdot in zip(edges[:-1], edges[1:], [1e-8, .1, 1e-8]):
+        a = mdot*core.solar_mass/core.YEAR/(4*np.pi*1e7)
+        exponent = 2*power-1
+        expected += a**power * (lo**(-exponent)-hi**(-exponent))/exponent
+    np.testing.assert_allclose(column, expected, rtol=2e-11)
+
+
+def test_direct_radio_call_accepts_ffa_keywords(monkeypatch):
+    lc = SimpleNamespace(time=np.array([1., 10.])*86400., vshell=np.ones(2)*1e9,
+                         rshock=np.array([1e14, 1e15]), rph=np.array([1e14, 1e15]))
+    monkeypatch.setattr(core, "_call_csm", lambda *a, **kw: lc)
+    kw = dict(redshift=.01, logepsb=-2, logepse=-1, p=3, frequency=9e9,
+              luminosity_distance_cm=1e26, mdot=1e-5, vwind=20)
+    _, base = core._call_csm_radio("wind_bpl", **kw)
+    _, off = core._call_csm_radio("wind_bpl", ffa="csm", ffa_ionisation_fraction=0., **kw)
+    np.testing.assert_array_equal(base, off)
+
+
 def test_screens_multiply_and_off_is_bitwise_unchanged():
     kw = dict(_shock_inputs(), frequency=9e9, log_tau_ff=-1.)
     base = synchrotron_flux_density(**kw)

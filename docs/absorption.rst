@@ -8,8 +8,8 @@ All ``*_radio`` wrappers accept ``ffa="csm"``. This is **off by default**.
 It integrates the model's unshocked density from the forward shock outward,
 using the current expanded snapshot for homologous CSM. Finite profiles stop
 at their outer edge; simple-mode winds retain their infinite outer wind.
-Finite transport-converted winds are currently rejected: use an explicit
-static CSM model for this calculation.
+Finite transport-converted winds require ``radio_density_mode="hydro"`` so
+the absorption and emission use the same static finite shell as the dynamics.
 
 The radial-screen approximation uses Rybicki & Lightman (1979),
 *Radiative Processes in Astrophysics*, equation 5.18b:
@@ -52,3 +52,20 @@ radius corresponds to a mean shock speed of about 17500 km/s; **day alone
 does not specify the depth**. A phenomenological depth of 0.3 could instead
 reflect ``x~sqrt(0.3/90)=0.058``, hotter gas, or incomplete covering.
 These alternatives are degenerate and need independent physical constraints.
+
+Density-grid consistency
+------------------------
+
+Use ``radio_density_mode="hydro"`` for radio or X-ray post-processing on the
+same finite density grid as the dynamics. This selects 256 points for splines
+unless ``n_points`` is specified, the appropriate 200/256-point grid for finite
+power laws, zero density outside finite support, and the actual static grid
+for transport-converted winds. Homologous profiles retain their expansion.
+It also uses zero upstream velocity for the static transport wind conversion.
+At requested observation epochs, the density is evaluated at the interpolated
+shock position, rather than interpolating densities between stored times.
+
+The default ``"legacy"`` retains existing predictions: a separate 500-point
+spline grid, analytic power laws, and the old wind treatment. This compatibility
+default is intentional; the hydro-matched option can change radio and X-ray
+predictions and should be selected explicitly when reanalysing data.

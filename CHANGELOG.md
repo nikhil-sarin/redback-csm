@@ -5,8 +5,12 @@
 - Added opt-in radio `ffa="csm"`: integrate free-free opacity through the
   unshocked CSM, including homologous dilution, configurable ionisation,
   temperature, composition, clumping and covering. The existing external screen
-  can also be used. Default spectra are unchanged. Transport-converted winds
-  require an explicit static profile for this option at present.
+  can also be used. Default spectra are unchanged.
+- Added `radio_density_mode="hydro"` for radio/X-ray density consistency with
+  the dynamics' spline and finite power-law grids, finite support, and static
+  transport wind conversion. The default `"legacy"` preserves old outputs;
+  opt in explicitly to the corrected density lookup. CSM absorption of
+  transport-converted winds requires this flag.
 
 - JAX `mode="simple"` (static power-law CSM + BPL ejecta) now uses a new
   solver, `jax_csm.simple_shock.solve_simple_static_bpl`, that follows the
