@@ -1,3 +1,12 @@
 [build-system]
 requires = ["numpy", "setuptools", "wheel"]
 build-backend = "setuptools.build_meta:__legacy__"
+
+[tool.coverage.run]
+branch = true
+relative_files = true
+source_pkgs = ["redback_csm", "jax_csm"]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true

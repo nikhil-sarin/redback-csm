@@ -82,12 +82,50 @@ jobs:
           print('JAX:', jax.__version__, jax.devices())
           PY
       - name: Run test suite
-        run: python -m pytest tests -q -ra --junitxml=test-results/pytest.xml
-      - name: Upload test report
+        run: >-
+          python -m pytest tests -q -ra
+          --junitxml=test-results/pytest.xml
+          --cov --cov-report=term-missing:skip-covered
+          --cov-report=xml:test-results/coverage.xml
+          --cov-report=html:test-results/coverage-html
+      - name: Summarize Python coverage
+        if: always() && hashFiles('.coverage') != ''
+        run: |
+          echo '### Python coverage (excludes compiled Fortran)' >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          python -m coverage report --skip-covered >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload test and coverage reports
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: tests-${{ matrix.os }}-py${{ matrix.python }}
-          path: test-results/pytest.xml
+          path: test-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  coverage:
+    name: Publish Python coverage
+    needs: test
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: tests-ubuntu-24.04-py3.12
+          path: test-results
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5
+        with:
+          use_oidc: true
+          files: test-results/coverage.xml
+          disable_search: true
+          flags: python
+          fail_ci_if_error: false
