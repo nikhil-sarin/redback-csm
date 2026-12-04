@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- X-ray models now warn when absorption is disabled despite an integrated
+  exterior CSM column above 1e23 cm^-2. The default remains `absorb_csm=False`;
+  neither intrinsic fluxes nor the existing local-column attenuation change.
+
 - Added opt-in radio `ffa="csm"`: integrate free-free opacity through the
   unshocked CSM, including homologous dilution, configurable ionisation,
   temperature, composition, clumping and covering. The existing external screen

@@ -7085,6 +7085,7 @@ def _call_csm_xray(csm_model, redshift, logepsx, luminosity_distance_cm,
     from redback_csm.xray import (
         local_csm_column_density,
         thermal_bremsstrahlung_xray,
+        UnabsorbedCSMWarning,
     )
 
     kwargs_density = dict(kwargs)
@@ -7103,6 +7104,20 @@ def _call_csm_xray(csm_model, redshift, logepsx, luminosity_distance_cm,
     rho = _get_rho_csm_at_shock(csm_model, lc, **kwargs_density)
 
     n_h_csm = None
+    if not absorb_csm or not absorb:
+        import warnings
+        column_kwargs = dict(kwargs_density, radio_density_mode="hydro")
+        physical_column = _csm_density_column(
+            csm_model, getattr(lc, "rshock", lc.rph), lc.time, **column_kwargs) / (1.4 * _MP)
+        if np.any(physical_column > 1e23):
+            warnings.warn(
+                "X-ray CSM absorption is disabled although the integrated exterior "
+                f"CSM column reaches N_H={np.max(physical_column):.3g} cm^-2 (>1e23). "
+                "Consider absorb_csm=True with absorb=True; the existing absorption "
+                "option uses a local rho*R column approximation. Ionisation and "
+                "composition affect the true attenuation.",
+                UnabsorbedCSMWarning, stacklevel=2,
+            )
     if absorb_csm:
         n_h_csm = local_csm_column_density(
             getattr(lc, "rshock", lc.rph), rho, column_factor=float(csm_column_factor)

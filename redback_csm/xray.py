@@ -55,6 +55,10 @@ def photoelectric_cross_section_per_h(energy_kev):
     return 2.4e-22 * energy ** -2.6
 
 
+class UnabsorbedCSMWarning(UserWarning):
+    """An X-ray prediction omits absorption through a substantial CSM column."""
+
+
 def local_csm_column_density(r_shock_cgs, rho_csm_cgs, mu_h=1.4, column_factor=1.0):
     """
     Crude local upstream column estimate, N_H ~ rho r / (mu_H m_p).

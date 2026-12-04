@@ -69,3 +69,25 @@ The default ``"legacy"`` retains existing predictions: a separate 500-point
 spline grid, analytic power laws, and the old wind treatment. This compatibility
 default is intentional; the hydro-matched option can change radio and X-ray
 predictions and should be selected explicitly when reanalysing data.
+
+X-ray absorption defaults
+-------------------------
+
+``absorb_csm=False`` remains the default. Unabsorbed model predictions are not
+necessarily observable fluxes. When the integrated exterior model column
+exceeds ``N_H=1e23 cm**-2`` and CSM absorption is disabled, an
+``UnabsorbedCSMWarning`` is emitted once per model call (Python's standard
+warning filter controls repetition). This diagnostic uses the hydro-matched
+profile and ``mu_H=1.4``; it does not change the emission.
+
+For dense-CSM comparisons to observations, consider ``absorb_csm=True`` with
+``absorb=True`` and appropriate ``n_h_mw`` and ``n_h_host`` (in cm**-2).
+All generated X-ray wrappers forward these options. The existing CSM attenuation
+still uses ``csm_column_factor * rho(R_sh)*R_sh/(1.4*m_p)``, exact for an infinite
+steady r^-2 wind but only a local approximation for shells. The warning instead
+uses an integrated column and may therefore differ from that approximation.
+The photoelectric prescription assumes an absorbing composition/ionisation
+state, not a self-consistent photoionisation solution; a large total column
+does not uniquely specify its X-ray opacity. Compton transfer at very large
+columns is not modelled. ``absorb=False`` disables all absorption regardless
+of the individual column settings.
