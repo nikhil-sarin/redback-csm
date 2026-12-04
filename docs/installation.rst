@@ -49,6 +49,7 @@ attached to the workflow run, including on test failure.
 The suite includes independent Radau comparisons, emergence and floating-point
 perturbation regressions, and transport eigenmode/conservation/resolution checks.
 It does not run inference analyses or require private data files.
+
 Stale compiled extensions
 -------------------------
 
