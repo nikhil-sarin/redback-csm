@@ -100,7 +100,8 @@ def test_arbitrary_density_plot_uses_backend_lightcurve(profile, kappa):
 
 @pytest.mark.parametrize("model", ["wind_bpl_radio", "gausswind_bpl", "triple_powerlaw_wind_bpl",
     pytest.param("smooth_triple_powerlaw_wind_exponential", marks=pytest.mark.xfail(
-        strict=True, reason="Overlapping smooth-wind transition weights do not sum to one"))])
+        strict=True, raises=AssertionError,
+        reason="Overlapping smooth-wind transition weights do not sum to one"))])
 def test_constant_mass_loss_limits(model):
     time = np.geomspace(0.1, 10., 40)
     mdot = mass_loss_history(model, time, mdot=1e-3, mdot_0=1e-3,

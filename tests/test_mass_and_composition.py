@@ -23,7 +23,8 @@ def test_sequential_eruptions_mass_reporting_and_copies(profile):
     assert np.max(model.get_final_csm_density()) > 0
 
 
-@pytest.mark.xfail(strict=True, reason="Sequential shell blending does not conserve input mass")
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="Sequential shell blending does not conserve input mass")
 @pytest.mark.parametrize("profile", ["exponential", "broken_powerlaw"])
 def test_sequential_shell_input_mass_conservation(profile):
     model = core.SequentialCSMModel(time_ref=300., verbose=False)

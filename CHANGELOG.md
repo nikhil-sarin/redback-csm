@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Evaluate exponential and broken-power-law exterior columns analytically,
+  resolving thin layers near the outer cutoff and avoiding per-epoch quadrature
+  in the default X-ray warning. Intrinsic spectra and the existing X-ray
+  attenuation prescription are unchanged.
+- Normalize transport-mode capitalization consistently in hydro-matched
+  radio/X-ray density, velocity, and absorption calculations.
+
 - Added a compiled-interface ABI check on first extension load, with active-
   environment rebuild instructions instead of a late missing-setter error.
   Extension discovery now ignores binaries for other Python ABIs. Rebuild

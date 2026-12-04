@@ -6759,7 +6759,7 @@ def _get_csm_velocity_at_shock(csm_model, lc, **kwargs):
     r_sh = np.asarray(getattr(lc, "rshock", lc.rph), dtype=float)
     t = np.asarray(lc.time, dtype=float)
 
-    if (_use_hydro_density(kwargs) and kwargs.get("mode") == "transport"
+    if (_use_hydro_density(kwargs) and str(kwargs.get("mode", "simple")).lower() == "transport"
             and _CSM_DENSITY_TYPE[csm_model] in ("wind", "variable_wind")):
         return np.zeros_like(r_sh)
 
@@ -6853,7 +6853,7 @@ def _sampled_csm_profile(csm_model, **kwargs):
     """Reconstruct a finite profile, matching hydro grid sizes when opted in."""
     kind = _CSM_DENSITY_TYPE[csm_model]
     hydro = _use_hydro_density(kwargs)
-    if kwargs.get("mode") == "transport" and kind in ("wind", "variable_wind"):
+    if str(kwargs.get("mode", "simple")).lower() == "transport" and kind in ("wind", "variable_wind"):
         if not hydro:
             return None
         t, mdot = _radio_wind_history(csm_model, **kwargs)
@@ -6940,7 +6940,6 @@ def _csm_density_column(csm_model, radius, time_seconds, power=1, **kwargs):
     to infinity, not to an arbitrary outer radius. Times are source-frame.
     """
     from types import SimpleNamespace
-    from scipy.integrate import quad
     from redback_csm.absorption import linear_profile_column, wind_profile_column
 
     if power not in (1, 2):
@@ -6974,21 +6973,39 @@ def _csm_density_column(csm_model, radius, time_seconds, power=1, **kwargs):
         return wind_profile_column(radius, time_seconds, kwargs["vwind"]*1e5,
                                    history_time, mdot, power)
 
-    result = np.zeros(radius.shape)
-    for index in np.ndindex(radius.shape):
-        r, t = radius[index], time_seconds[index]
-        if r <= 0:
-            continue
-        state = SimpleNamespace(time=t)
-        # u=R/r maps the infinite column onto [0,1]. Scale by the local density
-        # to keep quadrature tolerances meaningful for very dilute profiles.
-        rho_ref = float(_rho_csm_snapshot_at_r(csm_model, np.asarray(r), state, **kwargs))
-        rho_ref = max(rho_ref, 1e-100)
-        def integrand(u):
-            rho = _rho_csm_snapshot_at_r(csm_model, np.asarray(r/u), state, **kwargs)
-            return float((rho/rho_ref)**power / u**2)
-        result[index] = r * rho_ref**power * quad(integrand, 0, 1, epsabs=0, epsrel=1e-6, limit=300)[0]
-    return result
+    if kind in ("bpl", "exponential"):
+        age = time_seconds + kwargs.get("interval", 0.0) * DAY
+        valid = (radius > 0) & (age > 0)
+        safe_age = np.where(valid, age, 1.0)
+        state = SimpleNamespace(time=safe_age - kwargs.get("interval", 0.0) * DAY)
+        mass, energy = kwargs["mexp"] * _MSUN_CGS, kwargs["eexp"] * _FOE
+        if kind == "bpl":
+            try:
+                vt = _bpl_transition_velocity_cgs(mass, energy, kwargs["delta"], kwargs["nn"])
+            except ValueError:
+                # Match the density evaluator's existing exponential fallback.
+                kind = "exponential"
+        if kind == "exponential":
+            length = np.sqrt(energy / (6.0 * mass)) * safe_age
+            rho = _rho_exponential_at_r(np.maximum(radius, 0.0), state, **kwargs)
+            return np.where(valid, rho**power * length / power, 0.0)
+
+        r_break = vt * safe_age
+        rho_break = _rho_bpl_at_r(r_break, state, **kwargs)
+        x = np.where(valid, radius / r_break, 1.0)
+        cutoff = _get_bpl_cutoff_ratio_from_kwargs(kwargs)
+        outer = cutoff if cutoff > 1.0 else np.inf
+        lo = np.clip(x, 1.0, outer)
+        exponent = 1.0 - power * kwargs["nn"]
+        # expm1 retains thin columns when the shock is close to the cutoff.
+        envelope = lo**exponent * np.expm1(exponent * np.log(outer / lo)) / exponent
+        inner_exponent = 1.0 - power * kwargs["delta"]
+        log_inner = np.log(np.minimum(x, 1.0))
+        interior = (-log_inner if inner_exponent == 0.0 else
+                    -np.expm1(inner_exponent * log_inner) / inner_exponent)
+        inside = valid & (radius < outer * r_break)
+        return np.where(inside, rho_break**power * r_break * (interior + envelope), 0.0)
+    raise ValueError(f"Unsupported column density profile: {kind}")
 
 
 def _call_csm_radio(csm_model, redshift, logepsb, logepse, p, frequency,
