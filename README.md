@@ -236,6 +236,12 @@ follows the same expansion as the hydro.
 
 Optional spectral-shape keywords (all off by default):
 
+CSM-density-linked free-free absorption is available with `ffa="csm"`, in
+addition to the parametric `log_tau_ff` screen. Temperature, ionisation,
+composition, Gaunt factor, microclumping and covering fraction are configurable.
+See [CSM absorption](docs/absorption.rst) for defaults, assumptions and examples.
+The default remains unabsorbed by external free-free screens.
+
 | Parameter | Description |
 |---|---|
 | `cooling`, `log_nu_c_scale` | Synchrotron cooling break: thin spectrum steepens by 1/2 above `nu_c` (computed from B and t), scaled by `10**log_nu_c_scale` |

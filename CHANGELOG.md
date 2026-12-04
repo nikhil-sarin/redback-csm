@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Added opt-in radio `ffa="csm"`: integrate free-free opacity through the
+  unshocked CSM, including homologous dilution, configurable ionisation,
+  temperature, composition, clumping and covering. The existing external screen
+  can also be used. Default spectra are unchanged. Transport-converted winds
+  require an explicit static profile for this option at present.
+
 - JAX `mode="simple"` (static power-law CSM + BPL ejecta) now uses a new
   solver, `jax_csm.simple_shock.solve_simple_static_bpl`, that follows the
   Fortran simple mode. The previous path is kept as `mode="simple_legacy"`;

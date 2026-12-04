@@ -6497,6 +6497,18 @@ def _rho_generic_at_r(r_array, **kwargs):
     CSM density for generic-shell models, evaluated by re-building the same
     density grid that was passed to the Fortran and interpolating at r_array.
     """
+    r_grid, csm_density = _generic_density_grid(**kwargs)
+    from scipy.interpolate import interp1d as _interp1d_loc
+    rho_interp = _interp1d_loc(
+        r_grid, csm_density,
+        bounds_error=False,
+        fill_value=(csm_density[0], csm_density[-1]),
+    )
+    return rho_interp(r_array)
+
+
+def _generic_density_grid(**kwargs):
+    """Reconstruct the finite generic-shell snapshot used by the dynamics."""
     r_inner = kwargs.get('r_inner', 1e10)
     r_outer = kwargs.get('r_outer', None)
     base_density = kwargs['base_density']
@@ -6529,13 +6541,7 @@ def _rho_generic_at_r(r_array, **kwargs):
         time_ref_days=kwargs.get('interval_sn', 10 * YEAR_DAYS),
     )
 
-    from scipy.interpolate import interp1d as _interp1d_loc
-    rho_interp = _interp1d_loc(
-        r_grid, csm_density,
-        bounds_error=False,
-        fill_value=(csm_density[0], csm_density[-1]),
-    )
-    return rho_interp(r_array)
+    return r_grid, csm_density
 
 
 def _rho_generic_spline_at_r(r_array, **kwargs):
@@ -6840,6 +6846,68 @@ def _rho_csm_snapshot_at_r(csm_model, r_sh, lc, **kwargs):
         raise ValueError(f"Unhandled density type '{density_type}'")
 
 
+def _csm_density_column(csm_model, radius, time_seconds, power=1, **kwargs):
+    """Integral of rho**power outside the shock, using the radio density law.
+
+    Finite sampled profiles are integrated cell by cell. Infinite winds extend
+    to infinity, not to an arbitrary outer radius. Times are source-frame.
+    """
+    from types import SimpleNamespace
+    from scipy.integrate import quad
+    from redback_csm.absorption import linear_profile_column
+
+    if power not in (1, 2):
+        raise ValueError("column power must be 1 or 2")
+    kind = _CSM_DENSITY_TYPE[csm_model]
+    if str(kwargs.get("mode", "simple")).lower() == "transport" and kind in ("wind", "variable_wind"):
+        raise ValueError("CSM absorption for finite transport-converted winds is not yet supported; use a static CSM model")
+    radius, time_seconds = np.broadcast_arrays(np.asarray(radius, float), np.asarray(time_seconds, float))
+    interval = _homologous_csm_interval_sec(csm_model, kwargs)
+    scale = 1.0 if interval is None else 1.0 + time_seconds / interval
+    r0 = radius / scale
+    grid = density = None
+    if kind == "generic":
+        grid, density = _generic_density_grid(**kwargs)
+    elif "spline" in kind:
+        nodes = (_pspline_nodes_from_kwargs(kwargs) if "pspline" in kind else
+                 np.array([kwargs[k] for k in sorted(
+                     (k for k in kwargs if k.startswith("log_rho_") and k[8:].isdigit()),
+                     key=lambda k: int(k[8:]))]))
+        grid, density = create_static_spline_csm_density(
+            kwargs["log_r_inner"], kwargs["log_r_outer"], nodes,
+            n_points=kwargs.get("n_points", GENERIC_CSM_DEFAULT_N_POINTS))
+    if grid is not None:
+        return linear_profile_column(r0, grid, density, power) / scale**(3*power-1)
+    if kind == "static_powerlaw":
+        lo, hi, eta = kwargs["r_inner"], kwargs["r_outer"], kwargs["eta"]
+        rho_inner = _rho_static_powerlaw_at_r(np.array([lo]), **kwargs)[0]
+        lower = np.clip(r0, lo, hi)
+        exponent = power*eta + 1
+        # Integrate in r/r_inner to avoid extreme powers of dimensional radii.
+        integral = (np.log(hi/lower) if abs(exponent) < 1e-12 else
+                    ((hi/lo)**exponent - (lower/lo)**exponent) / exponent)
+        return rho_inner**power * lo * integral / scale**(3*power-1)
+    if kind == "wind":
+        a = kwargs["mdot"] * _MSUN_PER_YR_CGS / (4*np.pi*kwargs["vwind"]*1e5)
+        return np.where(radius > 0, a**power / np.maximum(radius, 1.0)**(2*power-1) / (2*power-1), 0.0)
+
+    result = np.zeros(radius.shape)
+    for index in np.ndindex(radius.shape):
+        r, t = radius[index], time_seconds[index]
+        if r <= 0:
+            continue
+        state = SimpleNamespace(time=t)
+        # u=R/r maps the infinite column onto [0,1]. Scale by the local density
+        # to keep quadrature tolerances meaningful for very dilute profiles.
+        rho_ref = float(_rho_csm_snapshot_at_r(csm_model, np.asarray(r), state, **kwargs))
+        rho_ref = max(rho_ref, 1e-100)
+        def integrand(u):
+            rho = _rho_csm_snapshot_at_r(csm_model, np.asarray(r/u), state, **kwargs)
+            return float((rho/rho_ref)**power / u**2)
+        result[index] = r * rho_ref**power * quad(integrand, 0, 1, epsabs=0, epsrel=1e-6, limit=300)[0]
+    return result
+
+
 def _call_csm_radio(csm_model, redshift, logepsb, logepse, p, frequency,
                     luminosity_distance_cm, time_days=None, radio_options=None,
                     **kwargs):
@@ -6874,7 +6942,13 @@ def _call_csm_radio(csm_model, redshift, logepsb, logepse, p, frequency,
     flux_mJy : ndarray
         Radio flux density in mJy.
     """
-    from redback_csm.radio import synchrotron_flux_density
+    from redback_csm.radio import synchrotron_flux_density, csm_free_free_optical_depth
+
+    options = dict(radio_options or {})
+    ffa = options.pop("ffa", kwargs.pop("ffa", None))
+    if ffa not in (None, "none", "csm"):
+        raise ValueError("ffa must be None, 'none', or 'csm'")
+    ffa_options = {key[4:]: options.pop(key) for key in list(options) if key.startswith("ffa_")}
 
     # Keep a copy of kwargs for density evaluation (before _call_csm pops them)
     kwargs_density = dict(kwargs)
@@ -6901,6 +6975,14 @@ def _call_csm_radio(csm_model, redshift, logepsb, logepse, p, frequency,
         radius_model = getattr(lc, "rshock", lc.rph)
         radius = np.interp(t_eval_src, t_model_src, radius_model, left=0.0, right=0.0)
 
+    if ffa == "csm":
+        column = _csm_density_column(csm_model, radius, t_eval_obs / (1+redshift) * DAY,
+                                     power=2, **kwargs_density)
+        covering = ffa_options.pop("covering_fraction", 1.0)
+        options["tau_ff_csm"] = csm_free_free_optical_depth(
+            column, np.asarray(frequency) * (1+redshift), **ffa_options)
+        options["ffa_covering_fraction"] = covering
+
     flux_mJy = synchrotron_flux_density(
         time_days=t_eval_obs,
         vshell_cgs=vshell,
@@ -6912,7 +6994,7 @@ def _call_csm_radio(csm_model, redshift, logepsb, logepse, p, frequency,
         frequency=frequency,
         luminosity_distance_cm=luminosity_distance_cm,
         radius_cgs=radius,
-        **(radio_options or {}),
+        **options,
     )
     return t_eval_obs, flux_mJy
 
