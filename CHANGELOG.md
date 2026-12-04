@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added standalone-source versus compiled-extension row regression tests, with
+  and without opacity and in transport mode. Simple mode has no row thinning
+  or initial ten-row removal; transport's existing ten-step startup omission
+  is documented and unchanged.
+
 - X-ray models now warn when absorption is disabled despite an integrated
   exterior CSM column above 1e23 cm^-2. The default remains `absorb_csm=False`;
   neither intrinsic fluxes nor the existing local-column attenuation change.
