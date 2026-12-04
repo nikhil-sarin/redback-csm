@@ -49,3 +49,12 @@ attached to the workflow run, including on test failure.
 The suite includes independent Radau comparisons, emergence and floating-point
 perturbation regressions, and transport eigenmode/conservation/resolution checks.
 It does not run inference analyses or require private data files.
+Stale compiled extensions
+-------------------------
+
+The Fortran extension is validated when first loaded (imports that do not use
+Fortran remain lazy). An incompatible build raises ``ImportError`` with rebuild
+commands for the active Python environment. Rebuild after changing the source
+checkout, then restart Python or the notebook kernel; an already-loaded shared
+library cannot be replaced safely inside the running process. Binaries belonging
+to other Python versions in the same checkout are not selected.

@@ -27,7 +27,7 @@ use csm_transport, only: dimless_state_type, dimless_comoving_transport_step, &
           lightcurve_exponential_explosion, lightcurve_explosion_exponential, &
           lightcurve_static_bpl, lightcurve_static_exponential, &
           set_efficiency_mode, set_run_mode, set_transport_parameters, set_diffusion_escape_mode, &
-          set_bpl_cutoff_ratio, get_dimless_state_debug
+          set_bpl_cutoff_ratio, get_dimless_state_debug, get_build_abi_version
 
  private:: finalize_outputs, do_main_loop, compute_csm_photosphere
  private:: get_diffuse_lc
@@ -50,6 +50,11 @@ integer,parameter:: ll=200000, n_skip_initial_outputs=10
  type(dimless_state_type) :: dl_state_global
 
 contains
+
+ integer function get_build_abi_version() result(version)
+  ! Increment when the Python/Fortran interface requires a rebuild.
+  version = 1
+ end function get_build_abi_version
 
  subroutine set_diffusion_escape_mode(mode)
   integer,intent(in):: mode

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added a compiled-interface ABI check on first extension load, with active-
+  environment rebuild instructions instead of a late missing-setter error.
+  Extension discovery now ignores binaries for other Python ABIs. Rebuild
+  the Fortran extension and restart Python after updating to this version.
+
 - Added standalone-source versus compiled-extension row regression tests, with
   and without opacity and in transport mode. Simple mode has no row thinning
   or initial ten-row removal; transport's existing ten-step startup omission

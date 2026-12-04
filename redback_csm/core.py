@@ -7,6 +7,32 @@ name strings to the correct underlying function.
 """
 
 csm = None  # Lazy import — loaded on first use by _get_csm()
+_FORTRAN_ABI_VERSION = 1
+
+
+def _extension_rebuild_message(reason):
+    import os
+    import shlex
+    import sys
+    executable = shlex.quote(sys.executable)
+    bindir = shlex.quote(os.path.dirname(sys.executable))
+    return (
+        f"redback_csm Fortran extension is missing or incompatible: {reason}. "
+        "From the redback-csm checkout, rebuild for the active Python environment: "
+        f'PATH={bindir}:"$PATH" bash setup_fortran.sh && '
+        f"{executable} -m pip install --no-deps -e .; "
+        "Restart Python (including notebook kernels) after rebuilding."
+    )
+
+
+def _validate_csm_extension(module):
+    lc_mod = getattr(module, "lc_mod", None)
+    version = getattr(lc_mod, "get_build_abi_version", None)
+    if not callable(version) or int(version()) != _FORTRAN_ABI_VERSION:
+        raise ImportError(_extension_rebuild_message(
+            f"expected build ABI {_FORTRAN_ABI_VERSION}; loaded {getattr(module, '__file__', 'unknown binary')}"))
+    if not callable(getattr(lc_mod, "set_diffusion_escape_mode", None)):
+        raise ImportError(_extension_rebuild_message("missing set_diffusion_escape_mode"))
 
 
 def _get_csm():
@@ -14,22 +40,24 @@ def _get_csm():
     global csm
     if csm is None:
         import importlib.util
-        import glob
+        import importlib.machinery
         import os
 
         # The .so lives next to this file inside the redback_csm package directory
         _pkg_dir = os.path.dirname(__file__)
-        _matches = glob.glob(os.path.join(_pkg_dir, "csm*.so")) + glob.glob(
-            os.path.join(_pkg_dir, "csm*.pyd")
-        )
+        # Do not accidentally load another conda environment's Python ABI.
+        _matches = [os.path.join(_pkg_dir, "csm" + suffix)
+                    for suffix in importlib.machinery.EXTENSION_SUFFIXES
+                    if os.path.isfile(os.path.join(_pkg_dir, "csm" + suffix))]
         if not _matches:
-            raise ImportError(
-                "redback_csm Fortran extension not found. "
-                "Run `bash setup_fortran.sh && pip install -e .` to compile."
-            )
+            raise ImportError(_extension_rebuild_message("no binary for this Python ABI"))
         _spec = importlib.util.spec_from_file_location("csm", _matches[0])
-        _csm_module = importlib.util.module_from_spec(_spec)
-        _spec.loader.exec_module(_csm_module)
+        try:
+            _csm_module = importlib.util.module_from_spec(_spec)
+            _spec.loader.exec_module(_csm_module)
+        except (ImportError, OSError) as exc:
+            raise ImportError(_extension_rebuild_message(str(exc))) from exc
+        _validate_csm_extension(_csm_module)
         csm = _csm_module
     return csm
 
