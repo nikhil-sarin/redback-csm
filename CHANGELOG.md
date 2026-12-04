@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-04
+
+- Improved Fortran simple-mode integration, contact/emergence handling, and
+  diffusion sampling, with independent numerical-reference tests. These
+  corrections can change predictions relative to v0.2, especially near
+  detached-shell contact and emergence.
+- Added Linux/macOS CI, Python coverage reporting, and expanded real-backend
+  and analytic tests. Known failures remain in sequential-shell mass
+  conservation, overlapping smooth-wind transitions, and an arbitrary
+  sampled-ejecta driver; these are explicitly tracked by expected-failure tests.
+
 - Evaluate exponential and broken-power-law exterior columns analytically,
   resolving thin layers near the outer cutoff and avoiding per-epoch quadrature
   in the default X-ray warning. Intrinsic spectra and the existing X-ray
@@ -60,6 +71,8 @@
 - Added `jax_csm.nickel.nickel_diffused_luminosity` (the Arnett diffusion term
   of the `*_nickel_bolometric` models) and
   `jax_csm.csm_nickel.simple_csm_nickel_bolometric` (diffused CSM + nickel).
+
+## 0.2 - 2026-10-09
 
 - Fixed radio models returning the same flux for every frequency at a shared
   epoch when a per-point `frequency` array contained repeated times.

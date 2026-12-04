@@ -75,7 +75,7 @@ _install_runtime_mocks()
 project = "redback-csm"
 author = "Nikhil Sarin, Ryosuke Hirai"
 copyright = "2026, Nikhil Sarin, Ryosuke Hirai"
-release = "0.1.0"
+release = "0.3.0"
 
 extensions = [
     "sphinx.ext.autodoc",
